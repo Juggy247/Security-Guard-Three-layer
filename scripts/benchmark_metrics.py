@@ -47,3 +47,12 @@ def slices(rows):
     for source in sorted({r["source"] for r in rows}):
         out[f"source:{source}"] = [r for r in rows if r["source"] == source]
     return out
+
+
+def sliced_rates(rows, threshold):
+    """rates() of every slice at one threshold: {slice name: counts and the six metrics}.
+    The rows need prob (the model's attack probability) and visible_model."""
+    if any("prob" not in r for r in rows):
+        raise ValueError("rows need prob (the attack probability of the model)")
+    return {name: rates([r["label"] for r in part], predict([r["prob"] for r in part], threshold))
+            for name, part in slices(rows).items()}

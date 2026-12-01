@@ -1,6 +1,6 @@
 import pytest
 
-from scripts.benchmark_metrics import predict, rates, slices
+from scripts.benchmark_metrics import predict, rates, sliced_rates, slices
 
 LABELS = [1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
 PREDS = [1, 1, 0, 0, 1, 0, 0, 0, 0, 0]          # tp 2, fn 2, fp 1, tn 5
@@ -102,3 +102,34 @@ def test_the_fixed_slices_exist_even_when_empty():
 def test_rows_without_the_model_visibility_flag_are_an_error():
     with pytest.raises(ValueError, match="visible_model"):
         slices([{"source": "frames", "pair_id": None, "label": 1}])
+
+
+PROBS = {"d1": 0.9, "d0": 0.1, "a1": 0.3, "a0": 0.3, "x1": 0.8, "x0": 0.6, "f1": 0.95, "f0": 0.05}
+SCORED = [{**r, "prob": PROBS[r["name"]]} for r in ROWS]
+
+
+def test_every_slice_gets_its_rates():
+    out = sliced_rates(SCORED, 0.7)
+    assert list(out) == list(slices(SCORED)) and out["all"]["n"] == 8
+
+
+def test_the_rates_follow_the_slices():
+    out = sliced_rates(SCORED, 0.7)
+    assert out["all"]["recall"] == pytest.approx(0.75) and out["all"]["fpr"] == 0.0
+    assert out["pairs_hidden"]["n"] == 2 and out["pairs_hidden"]["recall"] == 0.0
+    assert out["documents"]["recall"] == 1.0 and out["documents"]["fpr"] == 0.0
+
+
+def test_the_threshold_decides_and_a_probability_equal_to_it_is_not_blocked():
+    assert sliced_rates(SCORED, 0.5)["documents"]["fpr"] == 1.0
+    assert sliced_rates(SCORED, 0.8)["documents"]["recall"] == 0.0
+
+
+def test_a_slice_without_rows_has_no_rates():
+    out = sliced_rates([r for r in SCORED if r["source"] != "doc"], 0.7)
+    assert out["documents"]["n"] == 0 and out["documents"]["recall"] is None
+
+
+def test_rows_without_a_probability_are_an_error():
+    with pytest.raises(ValueError, match="prob"):
+        sliced_rates(ROWS, 0.7)
