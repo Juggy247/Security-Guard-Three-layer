@@ -2,6 +2,7 @@
 import csv
 from bisect import bisect_right
 
+from scripts.benchmark_metrics import predict, rates, sliced_rates
 from scripts.tokenizer_audit import SPLITS
 
 COLUMNS = ["split", "row", "prob"]
@@ -78,3 +79,14 @@ def threshold_for_fpr(rows, target_fpr):
     for p in benign:
         if (len(benign) - bisect_right(benign, p)) / len(benign) <= target_fpr:
             return p
+
+
+def evaluate_run(validation_rows, test_rows, target_fpr=0.05):
+    """One run under the three threshold policies: fixed 0.5, fixed 0.7 (the firewall's) and the lowest
+    validation threshold within target_fpr. For each policy: the threshold, the rates on validation at that
+    threshold (to see how far test is from them) and the rates of every slice on test. Both lists need prob;
+    the test rows also need what sliced_rates needs. The same function serves all four models."""
+    thresholds = {"fixed_0.5": 0.5, "fixed_0.7": 0.7, "validation_fpr": threshold_for_fpr(validation_rows, target_fpr)}
+    labels, probs = [r["label"] for r in validation_rows], [r["prob"] for r in validation_rows]
+    return {name: {"threshold": t, "validation": rates(labels, predict(probs, t)), "test": sliced_rates(test_rows, t)}
+            for name, t in thresholds.items()}

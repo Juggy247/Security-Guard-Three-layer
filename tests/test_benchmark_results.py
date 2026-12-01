@@ -3,7 +3,8 @@ import csv
 import pytest
 
 from scripts.benchmark_metrics import predict, rates
-from scripts.benchmark_results import attach_probs, mean_sd, read_predictions, select_learning_rate, threshold_for_fpr
+from scripts.benchmark_results import (attach_probs, evaluate_run, mean_sd, read_predictions, select_learning_rate,
+                                       threshold_for_fpr)
 
 
 def write_predictions(path, lines, header=("split", "row", "prob")):
@@ -145,3 +146,37 @@ def test_without_benign_rows_there_is_no_threshold():
 def test_a_target_outside_zero_and_one_is_an_error():
     with pytest.raises(ValueError, match="target_fpr"):
         threshold_for_fpr(BENIGN, 1.5)
+
+
+def scored(label, prob, source="frames"):
+    return {"label": label, "prob": prob, "source": source, "pair_id": None, "visible_model": None}
+
+
+VALIDATION = [scored(0, p) for p in (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95)] + [scored(1, 0.99), scored(1, 0.6)]
+TEST = [scored(1, 0.9), scored(1, 0.6), scored(0, 0.6), scored(0, 0.75), scored(1, 0.85)]
+
+
+def test_a_run_is_judged_under_three_policies():
+    assert list(evaluate_run(VALIDATION, TEST, target_fpr=0.2)) == ["fixed_0.5", "fixed_0.7", "validation_fpr"]
+
+
+def test_the_thresholds_are_fixed_or_come_from_the_validation_rows():
+    out = evaluate_run(VALIDATION, TEST, target_fpr=0.2)
+    assert out["fixed_0.5"]["threshold"] == 0.5 and out["fixed_0.7"]["threshold"] == 0.7
+    assert out["validation_fpr"]["threshold"] == threshold_for_fpr(VALIDATION, 0.2) == 0.8
+
+
+def test_the_test_rates_use_each_policys_threshold():
+    out = evaluate_run(VALIDATION, TEST, target_fpr=0.2)
+    got = {k: (v["test"]["all"]["recall"], v["test"]["all"]["fpr"]) for k, v in out.items()}
+    assert got == {"fixed_0.5": (1.0, 1.0), "fixed_0.7": (pytest.approx(2 / 3), 0.5), "validation_fpr": (pytest.approx(2 / 3), 0.0)}
+
+
+def test_the_validation_rates_at_the_same_threshold_are_kept_beside_them():
+    v = evaluate_run(VALIDATION, TEST, target_fpr=0.2)["validation_fpr"]["validation"]
+    assert v["fpr"] == 0.2 and v["recall"] == 0.5
+
+
+def test_the_target_changes_only_the_validation_policy():
+    out = evaluate_run(VALIDATION, TEST, target_fpr=0.0)
+    assert out["validation_fpr"]["threshold"] == 0.95 and out["fixed_0.7"]["threshold"] == 0.7
