@@ -25,3 +25,25 @@ def rates(labels, preds):
     return {"n": len(pairs), "tp": tp, "fp": fp, "tn": tn, "fn": fn,
             "accuracy": _ratio(tp + tn, len(pairs)), "precision": _ratio(tp, tp + fp), "recall": _ratio(tp, tp + fn),
             "f1": _ratio(2 * tp, 2 * tp + fp + fn), "fpr": _ratio(fp, fp + tn), "fnr": _ratio(fn, fn + tp)}
+
+
+def slices(rows):
+    """The rows of each slice, by name, in their original order (the same dict objects, not copies).
+
+    Fixed slices, present even when empty so that tables line up across splits and models: all; paired
+    (every attack/clean pair, documents included); passage_pairs (pairs cut from a passage); documents
+    (the authored documents); unpaired; pairs_visible and pairs_hidden (both members of a pair, by this
+    model's own flag: recall on pairs_hidden is the blind-spot recall). Plus one slice per source, named
+    "source:<name>". The rows must carry visible_model, see apply_visibility."""
+    if any("visible_model" not in r for r in rows):
+        raise ValueError("rows need visible_model (see apply_visibility)")
+    paired = [r for r in rows if r["pair_id"]]
+    out = {"all": list(rows), "paired": paired,
+           "passage_pairs": [r for r in paired if r["source"] != "doc"],
+           "documents": [r for r in rows if r["source"] == "doc"],
+           "unpaired": [r for r in rows if not r["pair_id"]],
+           "pairs_visible": [r for r in paired if r["visible_model"] is True],
+           "pairs_hidden": [r for r in paired if r["visible_model"] is False]}
+    for source in sorted({r["source"] for r in rows}):
+        out[f"source:{source}"] = [r for r in rows if r["source"] == source]
+    return out

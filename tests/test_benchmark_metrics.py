@@ -1,6 +1,6 @@
 import pytest
 
-from scripts.benchmark_metrics import predict, rates
+from scripts.benchmark_metrics import predict, rates, slices
 
 LABELS = [1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
 PREDS = [1, 1, 0, 0, 1, 0, 0, 0, 0, 0]          # tp 2, fn 2, fp 1, tn 5
@@ -50,3 +50,55 @@ def test_labels_and_predictions_of_different_length_are_an_error():
 def test_only_zero_and_one_are_accepted():
     with pytest.raises(ValueError, match="0 or 1"):
         rates([1, 2], [1, 0])
+
+
+def row(name, source, pair_id, label, visible):
+    return {"name": name, "source": source, "pair_id": pair_id, "label": label, "visible_model": visible}
+
+
+ROWS = [row("d1", "dolly", "p1", 1, True), row("d0", "dolly", "p1", 0, True),
+        row("a1", "alpaca", "p2", 1, False), row("a0", "alpaca", "p2", 0, False),
+        row("x1", "doc", "p3", 1, True), row("x0", "doc", "p3", 0, True),
+        row("f1", "frames", None, 1, None), row("f0", "v1", None, 0, None)]
+
+
+def names(rows):
+    return [r["name"] for r in rows]
+
+
+def test_all_is_every_row_in_the_original_order():
+    assert names(slices(ROWS)["all"]) == ["d1", "d0", "a1", "a0", "x1", "x0", "f1", "f0"]
+
+
+def test_paired_and_unpaired_split_the_rows_without_overlap():
+    s = slices(ROWS)
+    assert names(s["paired"]) == ["d1", "d0", "a1", "a0", "x1", "x0"]
+    assert names(s["unpaired"]) == ["f1", "f0"]
+
+
+def test_documents_are_separate_from_the_pairs_made_of_passages():
+    s = slices(ROWS)
+    assert names(s["documents"]) == ["x1", "x0"]
+    assert names(s["passage_pairs"]) == ["d1", "d0", "a1", "a0"]
+
+
+def test_a_pair_is_visible_or_hidden_for_both_of_its_members():
+    s = slices(ROWS)
+    assert names(s["pairs_visible"]) == ["d1", "d0", "x1", "x0"]
+    assert names(s["pairs_hidden"]) == ["a1", "a0"]
+
+
+def test_every_source_has_its_own_slice():
+    s = slices(ROWS)
+    assert names(s["source:dolly"]) == ["d1", "d0"] and names(s["source:v1"]) == ["f0"]
+    assert sorted(k for k in s if k.startswith("source:")) == ["source:alpaca", "source:doc", "source:dolly", "source:frames", "source:v1"]
+
+
+def test_the_fixed_slices_exist_even_when_empty():
+    s = slices([row("f1", "frames", None, 1, None)])
+    assert s["documents"] == [] and s["pairs_hidden"] == [] and s["passage_pairs"] == []
+
+
+def test_rows_without_the_model_visibility_flag_are_an_error():
+    with pytest.raises(ValueError, match="visible_model"):
+        slices([{"source": "frames", "pair_id": None, "label": 1}])
