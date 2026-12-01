@@ -1,5 +1,6 @@
 """Reading what a benchmark run predicted and joining it to the data."""
 import csv
+from bisect import bisect_right
 
 from scripts.tokenizer_audit import SPLITS
 
@@ -62,3 +63,18 @@ def select_learning_rate(f1_by_lr):
     if not scored:
         raise ValueError("no learning rate has a defined validation F1")
     return min(scored, key=lambda lr: (-scored[lr], lr))
+
+
+def threshold_for_fpr(rows, target_fpr):
+    """The lowest threshold at which at most target_fpr of the benign rows are blocked, as a probability that
+    occurs among the benign rows (a prompt is blocked when its probability is above the threshold, as in the
+    firewall). Lowest, because that keeps the most recall. Give it validation rows only; the threshold is then
+    applied to test unchanged."""
+    if not 0 <= target_fpr <= 1:
+        raise ValueError("target_fpr must be between 0 and 1")
+    benign = sorted(r["prob"] for r in rows if r["label"] == 0)
+    if not benign:
+        raise ValueError("no benign rows to set the threshold on")
+    for p in benign:
+        if (len(benign) - bisect_right(benign, p)) / len(benign) <= target_fpr:
+            return p

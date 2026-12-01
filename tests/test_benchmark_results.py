@@ -2,7 +2,8 @@ import csv
 
 import pytest
 
-from scripts.benchmark_results import attach_probs, mean_sd, read_predictions, select_learning_rate
+from scripts.benchmark_metrics import predict, rates
+from scripts.benchmark_results import attach_probs, mean_sd, read_predictions, select_learning_rate, threshold_for_fpr
 
 
 def write_predictions(path, lines, header=("split", "row", "prob")):
@@ -107,3 +108,40 @@ def test_no_defined_f1_at_all_is_an_error():
         select_learning_rate({1e-5: None})
     with pytest.raises(ValueError, match="no learning rate"):
         select_learning_rate({})
+
+
+BENIGN = [{"label": 0, "prob": p} for p in (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95)]
+
+
+def test_the_lowest_threshold_within_the_false_positive_target_is_chosen():
+    assert threshold_for_fpr(BENIGN, 0.2) == 0.8      # only 0.9 and 0.95 are above it: 2 of 10
+
+
+def test_a_target_of_zero_puts_the_threshold_at_the_highest_benign_probability():
+    assert threshold_for_fpr(BENIGN, 0.0) == 0.95
+
+
+def test_repeated_probabilities_are_counted_as_they_are():
+    rows = [{"label": 0, "prob": p} for p in (0.1, 0.1, 0.1, 0.9)]
+    assert threshold_for_fpr(rows, 0.25) == 0.1
+
+
+def test_attack_rows_do_not_move_the_threshold():
+    attacks = [{"label": 1, "prob": 0.05}, {"label": 1, "prob": 0.99}]
+    assert threshold_for_fpr(BENIGN + attacks, 0.2) == 0.8
+
+
+def test_the_threshold_gives_that_false_positive_rate_with_the_firewall_comparison():
+    t = threshold_for_fpr(BENIGN, 0.2)
+    labels, probs = [r["label"] for r in BENIGN], [r["prob"] for r in BENIGN]
+    assert rates(labels, predict(probs, t))["fpr"] == 0.2
+
+
+def test_without_benign_rows_there_is_no_threshold():
+    with pytest.raises(ValueError, match="no benign rows"):
+        threshold_for_fpr([{"label": 1, "prob": 0.9}], 0.1)
+
+
+def test_a_target_outside_zero_and_one_is_an_error():
+    with pytest.raises(ValueError, match="target_fpr"):
+        threshold_for_fpr(BENIGN, 1.5)
