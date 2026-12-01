@@ -2,6 +2,7 @@
 import csv
 from bisect import bisect_right
 
+from scripts.benchmark_bootstrap import METRICS
 from scripts.benchmark_metrics import predict, rates, sliced_rates
 from scripts.tokenizer_audit import SPLITS
 
@@ -90,3 +91,24 @@ def evaluate_run(validation_rows, test_rows, target_fpr=0.05):
     labels, probs = [r["label"] for r in validation_rows], [r["prob"] for r in validation_rows]
     return {name: {"threshold": t, "validation": rates(labels, predict(probs, t)), "test": sliced_rates(test_rows, t)}
             for name, t in thresholds.items()}
+
+
+def summarize_runs(runs):
+    """The runs of one model (the seeds), each an evaluate_run result, as mean and sd per policy: the threshold,
+    the validation rates and, for every test slice, its size and its six metrics. Runs of different models or
+    on different rows would give slices of different sizes, which is an error."""
+    if not runs:
+        raise ValueError("no runs to summarise")
+    out = {}
+    for policy in runs[0]:
+        cells = [run[policy] for run in runs]
+        test = {}
+        for name in cells[0]["test"]:
+            sizes = {c["test"][name]["n"] for c in cells}
+            if len(sizes) > 1:
+                raise ValueError(f"the runs disagree on the size of slice {name}: {sorted(sizes)}")
+            test[name] = {"n": sizes.pop(), **{m: mean_sd([c["test"][name][m] for c in cells]) for m in METRICS}}
+        out[policy] = {"threshold": mean_sd([c["threshold"] for c in cells]),
+                       "validation": {m: mean_sd([c["validation"][m] for c in cells]) for m in METRICS},
+                       "test": test}
+    return out

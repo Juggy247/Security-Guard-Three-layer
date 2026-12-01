@@ -2,9 +2,10 @@ import csv
 
 import pytest
 
+from scripts.benchmark_bootstrap import METRICS
 from scripts.benchmark_metrics import predict, rates
 from scripts.benchmark_results import (attach_probs, evaluate_run, mean_sd, read_predictions, select_learning_rate,
-                                       threshold_for_fpr)
+                                       summarize_runs, threshold_for_fpr)
 
 
 def write_predictions(path, lines, header=("split", "row", "prob")):
@@ -180,3 +181,42 @@ def test_the_validation_rates_at_the_same_threshold_are_kept_beside_them():
 def test_the_target_changes_only_the_validation_policy():
     out = evaluate_run(VALIDATION, TEST, target_fpr=0.0)
     assert out["validation_fpr"]["threshold"] == 0.95 and out["fixed_0.7"]["threshold"] == 0.7
+
+
+def metrics(**given):
+    return {"n": 10, **{m: None for m in METRICS}, **given}
+
+
+def run(threshold, recall, n=10, precision=None, validation_fpr=0.1):
+    return {"validation_fpr": {"threshold": threshold, "validation": metrics(n=20, fpr=validation_fpr),
+                               "test": {"all": metrics(n=n, recall=recall, precision=precision), "documents": metrics(n=4, recall=recall)}}}
+
+
+def test_every_test_metric_is_summarised_over_the_runs():
+    out = summarize_runs([run(0.6, 0.8), run(0.8, 1.0)])["validation_fpr"]["test"]["all"]["recall"]
+    assert out["mean"] == pytest.approx(0.9) and out["sd"] == pytest.approx(0.02 ** 0.5) and out["n"] == 2
+
+
+def test_the_threshold_and_the_validation_rates_are_summarised_too():
+    out = summarize_runs([run(0.6, 0.8, validation_fpr=0.1), run(0.8, 1.0, validation_fpr=0.3)])["validation_fpr"]
+    assert out["threshold"]["mean"] == pytest.approx(0.7) and out["validation"]["fpr"]["mean"] == pytest.approx(0.2)
+
+
+def test_every_slice_is_kept_with_its_size():
+    out = summarize_runs([run(0.6, 0.8), run(0.8, 1.0)])["validation_fpr"]["test"]
+    assert list(out) == ["all", "documents"] and out["all"]["n"] == 10 and out["documents"]["n"] == 4
+
+
+def test_a_rate_that_was_undefined_in_a_run_is_skipped_for_that_run():
+    out = summarize_runs([run(0.6, 0.8, precision=None), run(0.8, 1.0, precision=0.5)])["validation_fpr"]["test"]["all"]["precision"]
+    assert out == {"mean": 0.5, "sd": None, "n": 1}
+
+
+def test_runs_that_disagree_on_the_size_of_a_slice_are_an_error():
+    with pytest.raises(ValueError, match="slice all"):
+        summarize_runs([run(0.6, 0.8, n=10), run(0.8, 1.0, n=11)])
+
+
+def test_no_runs_is_an_error():
+    with pytest.raises(ValueError, match="no runs"):
+        summarize_runs([])
