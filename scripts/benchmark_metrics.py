@@ -20,10 +20,14 @@ def rates(labels, preds):
     if any(v not in (0, 1) for v in (*labels, *preds)):
         raise ValueError("labels and predictions must be 0 or 1")
     pairs = list(zip(labels, preds))
-    tp, fp = pairs.count((1, 1)), pairs.count((0, 1))
-    fn, tn = pairs.count((1, 0)), pairs.count((0, 0))
-    return {"n": len(pairs), "tp": tp, "fp": fp, "tn": tn, "fn": fn,
-            "accuracy": _ratio(tp + tn, len(pairs)), "precision": _ratio(tp, tp + fp), "recall": _ratio(tp, tp + fn),
+    return rates_from_counts(tp=pairs.count((1, 1)), fp=pairs.count((0, 1)), tn=pairs.count((0, 0)), fn=pairs.count((1, 0)))
+
+
+def rates_from_counts(tp, fp, tn, fn):
+    """The same dict as rates(), from the four counts. The bootstrap adds up counts per cluster and uses this."""
+    n = tp + fp + tn + fn
+    return {"n": n, "tp": tp, "fp": fp, "tn": tn, "fn": fn,
+            "accuracy": _ratio(tp + tn, n), "precision": _ratio(tp, tp + fp), "recall": _ratio(tp, tp + fn),
             "f1": _ratio(2 * tp, 2 * tp + fp + fn), "fpr": _ratio(fp, fp + tn), "fnr": _ratio(fn, fn + tp)}
 
 

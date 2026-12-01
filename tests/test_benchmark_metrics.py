@@ -1,6 +1,6 @@
 import pytest
 
-from scripts.benchmark_metrics import predict, rates, sliced_rates, slices
+from scripts.benchmark_metrics import predict, rates, rates_from_counts, sliced_rates, slices
 
 LABELS = [1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
 PREDS = [1, 1, 0, 0, 1, 0, 0, 0, 0, 0]          # tp 2, fn 2, fp 1, tn 5
@@ -133,3 +133,12 @@ def test_a_slice_without_rows_has_no_rates():
 def test_rows_without_a_probability_are_an_error():
     with pytest.raises(ValueError, match="prob"):
         sliced_rates(ROWS, 0.7)
+
+
+def test_rates_from_counts_agree_with_rates_from_rows():
+    assert rates_from_counts(tp=2, fp=1, tn=5, fn=2) == rates(LABELS, PREDS)
+
+
+def test_rates_from_zero_counts_are_none():
+    r = rates_from_counts(tp=0, fp=0, tn=0, fn=0)
+    assert r["n"] == 0 and all(r[k] is None for k in ("accuracy", "precision", "recall", "f1", "fpr", "fnr"))
