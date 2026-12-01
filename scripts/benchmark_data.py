@@ -22,3 +22,25 @@ def model_visibility(rows, count_tokens, window):
         _, end = payload_span(m[1]["prompt"], m[0]["prompt"])
         out[pid] = count_tokens(m[1]["prompt"][:end]) <= window
     return out
+
+def apply_visibility(rows, visible, drop_hidden):
+    """Add `visible_model` to every row: this model's flag for the pair rows, None for the others.
+
+    With drop_hidden both members of a pair whose payload this model cannot see are removed (for the
+    training and validation data: such an attack looks identical to its clean twin, which is label noise).
+    Without it they stay, flagged, so the blind spot can be measured. Returns (rows, number of pairs dropped);
+    the input rows are not changed."""
+    out, dropped = [], 0
+    for r in rows:
+        pid = r["pair_id"]
+        if not pid:
+            out.append({**r, "visible_model": None})
+            continue
+        if pid not in visible:
+            raise ValueError(f"pair {pid} has no visibility flag")
+        ok = visible[pid]
+        if ok or not drop_hidden:
+            out.append({**r, "visible_model": ok})
+        else:
+            dropped += r["label"] == 1
+    return out, dropped
