@@ -42,3 +42,14 @@ def attach_probs(rows, probs, split):
             raise ValueError(f"no prediction for {split} row {r['row']}")
         out.append({**r, "prob": probs[(split, r["row"])]})
     return out
+
+
+def mean_sd(values):
+    """Mean and sample standard deviation (n - 1) over seeds, leaving out None (a rate that had no
+    denominator in that run). n says how many values were used; sd needs at least two."""
+    v = [x for x in values if x is not None]
+    if not v:
+        return {"mean": None, "sd": None, "n": 0}
+    mean = sum(v) / len(v)
+    sd = (sum((x - mean) ** 2 for x in v) / (len(v) - 1)) ** 0.5 if len(v) > 1 else None
+    return {"mean": mean, "sd": sd, "n": len(v)}

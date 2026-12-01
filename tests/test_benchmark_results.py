@@ -2,7 +2,7 @@ import csv
 
 import pytest
 
-from scripts.benchmark_results import attach_probs, read_predictions
+from scripts.benchmark_results import attach_probs, mean_sd, read_predictions
 
 
 def write_predictions(path, lines, header=("split", "row", "prob")):
@@ -66,3 +66,25 @@ def test_a_row_without_a_prediction_is_an_error():
 def test_a_prediction_for_a_row_that_does_not_exist_is_an_error():
     with pytest.raises(ValueError, match="test: prediction for unknown row 5"):
         attach_probs(ROWS, {("test", 0): 0.9, ("test", 1): 0.1, ("test", 5): 0.3}, "test")
+
+
+def test_mean_and_sample_standard_deviation():
+    assert mean_sd([1.0, 2.0, 3.0]) == {"mean": 2.0, "sd": 1.0, "n": 3}
+
+
+def test_one_value_has_no_standard_deviation():
+    assert mean_sd([0.8]) == {"mean": 0.8, "sd": None, "n": 1}
+
+
+def test_undefined_values_are_left_out_and_counted_out():
+    r = mean_sd([0.5, None, 1.5])
+    assert r["mean"] == 1.0 and r["n"] == 2 and r["sd"] == pytest.approx(0.5 ** 0.5)
+
+
+def test_identical_values_have_a_zero_standard_deviation():
+    assert mean_sd([0.9, 0.9, 0.9]) == {"mean": 0.9, "sd": 0.0, "n": 3}
+
+
+def test_nothing_defined_gives_nothing():
+    assert mean_sd([]) == {"mean": None, "sd": None, "n": 0}
+    assert mean_sd([None, None]) == {"mean": None, "sd": None, "n": 0}
