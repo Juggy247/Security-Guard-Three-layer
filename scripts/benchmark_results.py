@@ -1,0 +1,44 @@
+"""Reading what a benchmark run predicted and joining it to the data."""
+import csv
+
+from scripts.tokenizer_audit import SPLITS
+
+COLUMNS = ["split", "row", "prob"]
+
+
+def read_predictions(path):
+    """{(split, row): probability of attack} from a prediction file with the columns split,row,prob.
+
+    `row` is the position of the row in the frozen CSV of that split (what load_split calls row). The file
+    is checked strictly, because a silently wrong join would be a wrong result: other columns, an unknown
+    split, a repeated row or a probability outside 0..1 (nan too) are errors."""
+    probs = {}
+    with open(path, newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        if reader.fieldnames != COLUMNS:
+            raise ValueError(f"the columns must be {COLUMNS}, not {reader.fieldnames}")
+        for line in reader:
+            split, row, prob = line["split"], int(line["row"]), float(line["prob"])
+            if split not in SPLITS:
+                raise ValueError(f"unknown split {split!r}")
+            if not 0 <= prob <= 1:
+                raise ValueError(f"probability {prob} of {split} row {row} is not between 0 and 1")
+            if (split, row) in probs:
+                raise ValueError(f"{split} row {row} appears twice")
+            probs[(split, row)] = prob
+    return probs
+
+
+def attach_probs(rows, probs, split):
+    """The rows of one split with prob added (new dicts). Every row needs a prediction and every
+    prediction of this split needs a row; predictions of other splits are ignored."""
+    known = {r["row"] for r in rows}
+    unknown = sorted(row for (s, row) in probs if s == split and row not in known)
+    if unknown:
+        raise ValueError(f"{split}: prediction for unknown row {unknown[0]}")
+    out = []
+    for r in rows:
+        if (split, r["row"]) not in probs:
+            raise ValueError(f"no prediction for {split} row {r['row']}")
+        out.append({**r, "prob": probs[(split, r["row"])]})
+    return out
