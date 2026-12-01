@@ -1,7 +1,9 @@
 """The data the benchmark trains and evaluates on, seen through one model's tokenizer."""
+import csv
 from collections import defaultdict
+from pathlib import Path
 
-from scripts.tokenizer_audit import payload_span
+from scripts.tokenizer_audit import SPLITS, payload_span
 
 
 def model_visibility(rows, count_tokens, window):
@@ -44,3 +46,20 @@ def apply_visibility(rows, visible, drop_hidden):
         else:
             dropped += r["label"] == 1
     return out, dropped
+
+
+def load_split(folder, split):
+    """The rows of one frozen split, as dicts: empty fields are None, label is an int and `row` is the
+    position in the file (a prediction file is matched back to the data by it). A repeated prompt is an
+    error, not something to drop silently: the frozen files have none."""
+    if split not in SPLITS:
+        raise ValueError(f"unknown split {split!r}")
+    rows, seen = [], {}
+    with open(Path(folder) / f"dataset_v2_{split}.csv", newline="", encoding="utf-8") as f:
+        for i, r in enumerate(csv.DictReader(f)):
+            r = {k: (v if v != "" else None) for k, v in r.items()}
+            if r["prompt"] in seen:
+                raise ValueError(f"{split}: row {i} repeats the prompt of row {seen[r['prompt']]}")
+            seen[r["prompt"]] = i
+            rows.append({**r, "label": int(r["label"]), "row": i})
+    return rows

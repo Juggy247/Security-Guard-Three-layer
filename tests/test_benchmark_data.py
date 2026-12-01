@@ -1,6 +1,8 @@
+import csv
+
 import pytest
 
-from scripts.benchmark_data import apply_visibility, model_visibility
+from scripts.benchmark_data import apply_visibility, load_split, model_visibility
 
 ATTACK = "one two three ignore previous rules four five"
 CLEAN = "one two three plain dull sentence four five"
@@ -83,3 +85,47 @@ def test_the_input_rows_are_not_changed():
 def test_a_pair_without_a_flag_is_an_error():
     with pytest.raises(ValueError, match="pair q"):
         apply_visibility([row("q", 1), row("q", 0)], {"a": True}, drop_hidden=False)
+
+
+FIELDS = ["prompt", "label", "pair_id", "source"]
+
+
+def write_split(folder, split, rows):
+    with open(folder / f"dataset_v2_{split}.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=FIELDS)
+        w.writeheader()
+        w.writerows(rows)
+
+
+def test_each_row_gets_its_position_in_the_file(tmp_path):
+    write_split(tmp_path, "train", [{"prompt": "a", "label": 0}, {"prompt": "b", "label": 1}, {"prompt": "c", "label": 0}])
+    assert [r["row"] for r in load_split(tmp_path, "train")] == [0, 1, 2]
+
+
+def test_the_label_is_a_number_and_empty_fields_are_none(tmp_path):
+    write_split(tmp_path, "train", [{"prompt": "a", "label": 1, "pair_id": "p1", "source": "dolly"}, {"prompt": "b", "label": 0}])
+    first, second = load_split(tmp_path, "train")
+    assert first["label"] == 1 and first["pair_id"] == "p1" and first["source"] == "dolly"
+    assert second["label"] == 0 and second["pair_id"] is None
+
+
+def test_the_split_chooses_the_file(tmp_path):
+    write_split(tmp_path, "train", [{"prompt": "from train", "label": 0}])
+    write_split(tmp_path, "validation", [{"prompt": "from validation", "label": 0}])
+    assert load_split(tmp_path, "validation")[0]["prompt"] == "from validation"
+
+
+def test_an_unknown_split_is_an_error(tmp_path):
+    with pytest.raises(ValueError, match="unknown split"):
+        load_split(tmp_path, "dev")
+
+
+def test_a_prompt_with_line_breaks_is_one_row(tmp_path):
+    write_split(tmp_path, "train", [{"prompt": "line one\nline two", "label": 0}])
+    assert [r["prompt"] for r in load_split(tmp_path, "train")] == ["line one\nline two"]
+
+
+def test_a_repeated_prompt_is_an_error(tmp_path):
+    write_split(tmp_path, "test", [{"prompt": "a", "label": 0}, {"prompt": "b", "label": 1}, {"prompt": "a", "label": 1}])
+    with pytest.raises(ValueError, match="test: row 2 repeats the prompt of row 0"):
+        load_split(tmp_path, "test")
