@@ -2,7 +2,7 @@ import csv
 
 import pytest
 
-from scripts.benchmark_results import attach_probs, mean_sd, read_predictions
+from scripts.benchmark_results import attach_probs, mean_sd, read_predictions, select_learning_rate
 
 
 def write_predictions(path, lines, header=("split", "row", "prob")):
@@ -88,3 +88,22 @@ def test_identical_values_have_a_zero_standard_deviation():
 def test_nothing_defined_gives_nothing():
     assert mean_sd([]) == {"mean": None, "sd": None, "n": 0}
     assert mean_sd([None, None]) == {"mean": None, "sd": None, "n": 0}
+
+
+def test_the_learning_rate_with_the_best_validation_f1_is_chosen():
+    assert select_learning_rate({2e-5: 0.90, 3e-5: 0.95, 5e-5: 0.92}) == 3e-5
+
+
+def test_a_tie_goes_to_the_smaller_learning_rate():
+    assert select_learning_rate({5e-5: 0.95, 2e-5: 0.95, 3e-5: 0.90}) == 2e-5
+
+
+def test_a_learning_rate_without_a_defined_f1_is_skipped():
+    assert select_learning_rate({1e-5: None, 2e-5: 0.5}) == 2e-5
+
+
+def test_no_defined_f1_at_all_is_an_error():
+    with pytest.raises(ValueError, match="no learning rate"):
+        select_learning_rate({1e-5: None})
+    with pytest.raises(ValueError, match="no learning rate"):
+        select_learning_rate({})

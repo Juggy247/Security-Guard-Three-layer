@@ -53,3 +53,12 @@ def mean_sd(values):
     mean = sum(v) / len(v)
     sd = (sum((x - mean) ** 2 for x in v) / (len(v) - 1)) ** 0.5 if len(v) > 1 else None
     return {"mean": mean, "sd": sd, "n": len(v)}
+
+
+def select_learning_rate(f1_by_lr):
+    """The learning rate with the highest validation F1 (at threshold 0.5), from {lr: F1}. A tie goes to the
+    smaller rate; a rate whose F1 is None is skipped. Validation only: the test split plays no part here."""
+    scored = {lr: f1 for lr, f1 in f1_by_lr.items() if f1 is not None}
+    if not scored:
+        raise ValueError("no learning rate has a defined validation F1")
+    return min(scored, key=lambda lr: (-scored[lr], lr))
