@@ -5,6 +5,9 @@ import os
 import random
 from pathlib import Path
 
+from scripts.benchmark_data import apply_visibility, model_visibility
+from scripts.tokenizer_audit import SPLITS
+
 
 def best_epoch(f1_by_epoch):
     """The epoch (counting from 1) with the highest validation F1; a tie goes to the earlier epoch and an epoch
@@ -80,3 +83,27 @@ def decay_groups(named_params):
     for _, param in named_params:
         (decay if param.ndim >= 2 else no_decay).append(param)
     return decay, no_decay
+
+
+def prepare_data(rows_by_split, count_tokens, window):
+    """What one model trains, selects and is scored on, from the rows of load_split for train, validation and test.
+
+    Visibility is this model's own (its tokenizer's count_tokens and window), not the stored DistilBERT flag. A pair
+    whose payload ends beyond the window looks identical to its clean twin for this model, so both rows are dropped
+    from "train" and from "validation_selection" (the validation rows the epoch is chosen on). "validation" and
+    "test" keep every row, with visible_model, because predictions are written for all of them and the blind spot is
+    measured on test. "hidden_pairs" lists the hidden pair ids of each split, so the analysis needs no tokenizer."""
+    if set(rows_by_split) != set(SPLITS):
+        raise ValueError("rows are needed for train, validation and test")
+    owner = {}
+    for split in SPLITS:
+        for r in rows_by_split[split]:
+            if r["pair_id"] and owner.setdefault(r["pair_id"], split) != split:
+                raise ValueError(f"pair {r['pair_id']} is in more than one split")
+    visible = model_visibility([r for split in SPLITS for r in rows_by_split[split]], count_tokens, window)
+    train, _ = apply_visibility(rows_by_split["train"], visible, drop_hidden=True)
+    selection, _ = apply_visibility(rows_by_split["validation"], visible, drop_hidden=True)
+    validation, _ = apply_visibility(rows_by_split["validation"], visible, drop_hidden=False)
+    test, _ = apply_visibility(rows_by_split["test"], visible, drop_hidden=False)
+    hidden = {split: sorted(p for p, s in owner.items() if s == split and not visible[p]) for split in SPLITS}
+    return {"train": train, "validation_selection": selection, "validation": validation, "test": test, "hidden_pairs": hidden}
