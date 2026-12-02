@@ -15,7 +15,7 @@ from scripts.benchmark_train import (checkpoint_folder, count_truncated, kept_f1
 from scripts.freeze_dataset import verify
 from scripts.tokenizer_audit import SPLITS
 
-SETTINGS = {"max_length": 128, "batch_size": 16, "max_epochs": 6, "patience": 2, "weight_decay": 0.01,
+SETTINGS = {"max_length": 128, "batch_size": 16, "max_epochs": 10, "patience": 2, "weight_decay": 0.01,
             "warmup_ratio": 0.1, "grad_clip": 1.0, "selection_threshold": 0.5}
 
 
