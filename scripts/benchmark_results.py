@@ -1,6 +1,8 @@
 """Reading what a benchmark run predicted and joining it to the data."""
 import csv
+import os
 from bisect import bisect_right
+from pathlib import Path
 
 from scripts.benchmark_bootstrap import METRICS
 from scripts.benchmark_metrics import predict, rates, sliced_rates
@@ -112,3 +114,24 @@ def summarize_runs(runs):
                        "validation": {m: mean_sd([c["validation"][m] for c in cells]) for m in METRICS},
                        "test": test}
     return out
+
+
+def write_predictions(path, probs):
+    """Write {(split, row): probability} as a prediction file that read_predictions accepts, ordered by split and
+    row. The probabilities are written with repr, so they read back exactly. The file appears only when it is
+    complete (written beside it, then renamed), so a run that crashes cannot leave a half file that looks finished."""
+    for (split, row), prob in probs.items():
+        if split not in SPLITS:
+            raise ValueError(f"unknown split {split!r}")
+        if not 0 <= prob <= 1:
+            raise ValueError(f"probability {prob} of {split} row {row} is not between 0 and 1")
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    with open(temporary, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(COLUMNS)
+        for (split, row), prob in sorted(probs.items(), key=lambda item: (SPLITS.index(item[0][0]), item[0][1])):
+            writer.writerow([split, row, repr(float(prob))])
+    os.replace(temporary, path)
+    return path
