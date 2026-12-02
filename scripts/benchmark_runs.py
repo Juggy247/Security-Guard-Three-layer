@@ -2,12 +2,14 @@
 import json
 import os
 from collections import namedtuple
+from importlib import metadata
 from pathlib import Path
 
 Run = namedtuple("Run", "model lr seed")
 MODELS = ("distilbert-base-uncased", "roberta-base", "microsoft/deberta-v3-base", "answerdotai/ModernBERT-base")
 LEARNING_RATES = (1e-5, 2e-5, 5e-5)
 SEEDS = (0, 1, 2, 3, 4)
+LIBRARIES = ("torch", "transformers", "tokenizers", "datasets", "accelerate", "numpy", "scikit-learn", "sentencepiece", "protobuf")
 
 
 def run_id(model, lr, seed):
@@ -57,3 +59,25 @@ def seed_runs(chosen, seeds=SEEDS):
 def pending(runs, root):
     """The runs that are not finished under `root`, in the same order, so a restarted session continues where it stopped."""
     return [r for r in runs if not is_finished(run_folder(root, *r))]
+
+
+def library_versions(names):
+    """{name: installed version, or None when the package is not installed}, read without importing it."""
+    versions = {}
+    for name in names:
+        try:
+            versions[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            versions[name] = None
+    return versions
+
+
+def run_record(run, code_commit, manifest, libraries, gpu, training):
+    """What result.json says about a run, so that it can be traced and repeated: the model, learning rate and
+    seed; the commit of the code that ran; the commit and the SHA-256 of every file of the dataset (from the
+    manifest that verify() checked); the library versions; the GPU (None on a CPU); and `training`, the settings
+    and counts of the run itself (max length, batch size, epochs, best epoch, pairs dropped as hidden, ...)."""
+    return {"model": run.model, "lr": run.lr, "seed": run.seed, "code_commit": code_commit,
+            "dataset_commit": manifest["commit"], "dataset_dirty": manifest["dirty"],
+            "dataset_sha256": {name: info["sha256"] for name, info in manifest["files"].items()},
+            "libraries": libraries, "gpu": gpu, "training": training}
