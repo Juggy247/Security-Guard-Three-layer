@@ -1,6 +1,8 @@
 """Fine-tuning one classifier for the benchmark."""
 import json
+import math
 import os
+import random
 from pathlib import Path
 
 
@@ -50,3 +52,31 @@ def write_kept(folder, run_id, val_f1):
     temporary.write_text(json.dumps({"run_id": run_id, "val_f1": val_f1}, indent=2), encoding="utf-8")
     os.replace(temporary, path)
     return path
+
+
+def lr_factor(step, total_steps, warmup_ratio):
+    """The factor the learning rate is multiplied by at `step`: a linear rise from 0 to 1 over the warmup (the
+    warmup_ratio share of the planned steps, rounded up to whole steps), then a linear fall to 0 at total_steps,
+    and 0 after that. Written out here, with torch's LambdaLR applying it, so that no library's scheduler can
+    change its meaning between versions."""
+    warmup = math.ceil(total_steps * warmup_ratio)
+    if step < warmup:
+        return step / max(1, warmup)
+    return max(0.0, (total_steps - step) / max(1, total_steps - warmup))
+
+
+def batch_indices(n, batch_size, seed, epoch):
+    """The row positions 0..n-1 in a random order that depends only on the seed and the epoch, cut into batches
+    of batch_size; the last batch may be shorter."""
+    order = list(range(n))
+    random.Random(f"{seed}|{epoch}").shuffle(order)
+    return [order[i:i + batch_size] for i in range(0, n, batch_size)]
+
+
+def decay_groups(named_params):
+    """Split (name, parameter) pairs into the parameters that get weight decay (matrices and embeddings) and those
+    that do not (biases and norm weights, which are one-dimensional)."""
+    decay, no_decay = [], []
+    for _, param in named_params:
+        (decay if param.ndim >= 2 else no_decay).append(param)
+    return decay, no_decay
