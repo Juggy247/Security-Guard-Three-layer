@@ -28,6 +28,27 @@ def manifest(folder, commit, dirty, seed, tokenizer="distilbert-base-uncased"):
     return {"commit": commit, "dirty": dirty, "seed": seed, "tokenizer": tokenizer, "config": DEFAULTS, "files": files}
 
 
+def verify(folder):
+    """Check the files in `folder` against its manifest.json and return the manifest. Raises ValueError listing
+    every file that is missing, unknown to the manifest, or has a different SHA-256, so a run is never made on
+    data that is not the frozen dataset."""
+    folder = Path(folder)
+    stored = json.loads((folder / "manifest.json").read_text())
+    problems = []
+    for name in sorted(set(stored["files"]) | set(FILES)):
+        if name not in stored["files"]:
+            problems.append(f"{name}: not in the manifest")
+        elif not (folder / name).exists():
+            problems.append(f"{name}: missing")
+        else:
+            found = hashlib.sha256((folder / name).read_bytes()).hexdigest()
+            if found != stored["files"][name]["sha256"]:
+                problems.append(f"{name}: sha256 {found[:10]} but the manifest says {stored['files'][name]['sha256'][:10]}")
+    if problems:
+        raise ValueError("the dataset does not match its manifest: " + "; ".join(problems))
+    return stored
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("folder", type=Path)
