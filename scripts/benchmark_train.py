@@ -107,3 +107,9 @@ def prepare_data(rows_by_split, count_tokens, window):
     test, _ = apply_visibility(rows_by_split["test"], visible, drop_hidden=False)
     hidden = {split: sorted(p for p, s in owner.items() if s == split and not visible[p]) for split in SPLITS}
     return {"train": train, "validation_selection": selection, "validation": validation, "test": test, "hidden_pairs": hidden}
+
+
+def count_truncated(count_tokens, rows, window):
+    """How many rows have more content tokens than fit in the window, so that the model reads only their start.
+    It is recorded per split, so the thesis can say how much of the data the 128-token limit cuts."""
+    return sum(count_tokens(r["prompt"]) > window for r in rows)
