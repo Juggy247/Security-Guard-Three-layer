@@ -3,7 +3,8 @@ import json
 from pathlib import Path
 
 from scripts.benchmark_data import apply_visibility
-from scripts.benchmark_results import attach_probs, read_predictions
+from scripts.benchmark_results import attach_probs, evaluate_run, read_predictions
+from scripts.benchmark_runs import is_finished, run_folder, run_id
 
 
 def run_rows(folder, validation_rows, test_rows):
@@ -27,3 +28,19 @@ def run_rows(folder, validation_rows, test_rows):
         kept, _ = apply_visibility(attach_probs(rows, probs, split), visible, drop_hidden)
         out.append(kept)
     return tuple(out)
+
+
+def evaluate_runs(root, validation_rows, test_rows, runs, target_fpr=0.05):
+    """{run: evaluate_run result} for the finished runs under root/runs/, in the order given.
+
+    Each run is read with its own hidden pairs (run_rows) and scored under the three threshold policies. The
+    validation-selected threshold is chosen on the validation rows the model can see, and test plays no part
+    in any threshold. An unfinished run is an error naming it, so that a table is never made from part of a plan."""
+    results = {}
+    for run in runs:
+        folder = run_folder(Path(root) / "runs", *run)
+        if not is_finished(folder):
+            raise ValueError(f"{run_id(*run)} is not finished")
+        validation, test = run_rows(folder, validation_rows, test_rows)
+        results[run] = evaluate_run(validation, test, target_fpr)
+    return results
