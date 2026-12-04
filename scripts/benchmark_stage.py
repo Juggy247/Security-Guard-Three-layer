@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from scripts.benchmark_results import select_learning_rate
-from scripts.benchmark_runs import LEARNING_RATES, MODELS, SEEDS, grid_runs, pending, run_folder, seed_runs
+from scripts.benchmark_runs import LEARNING_RATES, MODELS, SEEDS, grid_runs, pending, run_folder, run_id, seed_runs
 
 
 def validation_f1(root, run):
@@ -36,3 +36,22 @@ def plan(root, models=MODELS, lrs=LEARNING_RATES, seeds=SEEDS):
     chosen = chosen_rates(root, models, lrs)
     left = pending(seed_runs(chosen, seeds), runs_root)
     return {"stage": "seeds" if left else "done", "pending": left, "chosen": chosen}
+
+
+def final_runs(root, models=MODELS, lrs=LEARNING_RATES, seeds=SEEDS):
+    """{model: its final run}: the run with the best validation F1 among all of the model's runs (the grid and the
+    seeds at the chosen rate), in the order models are given. A tie goes to the run that came first (the grid
+    before the seeds, a lower seed before a higher one), the same rule that decided which checkpoint was kept.
+    Validation only: the test split plays no part. Every run must be finished, because the final run is chosen
+    among all of them."""
+    chosen = chosen_rates(root, models, lrs)
+    order = list(dict.fromkeys(grid_runs(models, lrs) + seed_runs(chosen, seeds)))
+    left = pending(order, Path(root) / "runs")
+    if left:
+        raise ValueError(f"{len(left)} of {len(order)} runs are not finished, e.g. {run_id(*left[0])}")
+    best = {}
+    for run in order:
+        f1 = validation_f1(root, run)
+        if f1 is not None and (run.model not in best or f1 > best[run.model][0]):
+            best[run.model] = (f1, run)
+    return {m: best[m][1] for m in models}
