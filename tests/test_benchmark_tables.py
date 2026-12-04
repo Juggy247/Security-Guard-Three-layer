@@ -149,3 +149,12 @@ def test_the_report_has_its_sections_in_order_and_names_the_final_runs():
     assert slice_table(result, "validation_fpr", "fpr") in text
     assert interval_table(result, "fixed_0.5", "documents") in text
     assert threshold_table(result) in text
+
+
+def test_the_slice_table_shows_the_range_of_sizes_when_the_models_differ():
+    """Each model has its own visible and hidden pairs, so those slices have a size per model."""
+    result = {"seeds": {
+        "m": {"p": {"test": {"pairs_hidden": {"n": 390, **metrics(recall=stat(0.2, 0.1))}}}},
+        "n": {"p": {"test": {"pairs_hidden": {"n": 432, **metrics(recall=stat(0.1, 0.1))}}}},
+        "o": {"p": {"test": {"pairs_hidden": {"n": 380, **metrics(recall=stat(0.1, 0.1))}}}}}}
+    assert slice_table(result, "p", "recall").splitlines()[2].startswith("| pairs_hidden | 380–432 |")

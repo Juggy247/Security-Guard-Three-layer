@@ -43,11 +43,16 @@ def main_table(result, policy, slice_name="all"):
 
 def slice_table(result, policy, metric):
     """One metric on every test slice (rows, with the slice size) for every model (columns), as mean ± sd
-    over the seeds. The slices are those of the first model; the models share them."""
+    over the seeds. The slices are those of the first model; the models share them. The size is one number when
+    all the models agree and the smallest to the largest when they do not (every model has its own visible and
+    hidden pairs)."""
     models = list(result["seeds"])
-    slices = result["seeds"][models[0]][policy]["test"]
-    rows = [[name, str(part["n"])] + [cell(result["seeds"][m][policy]["test"][name][metric]) for m in models]
-            for name, part in slices.items()]
+    test = {m: result["seeds"][m][policy]["test"] for m in models}
+    rows = []
+    for name in test[models[0]]:
+        sizes = [test[m][name]["n"] for m in models]
+        size = str(sizes[0]) if min(sizes) == max(sizes) else f"{min(sizes)}–{max(sizes)}"
+        rows.append([name, size] + [cell(test[m][name][metric]) for m in models])
     return _table(["slice", "n"] + models, rows)
 
 
