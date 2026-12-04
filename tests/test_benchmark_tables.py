@@ -1,4 +1,5 @@
-from scripts.benchmark_tables import cell, grid_table, interval_table, main_table, slice_table, threshold_table
+from scripts.benchmark_runs import Run
+from scripts.benchmark_tables import cell, grid_table, interval_table, main_table, render, slice_table, threshold_table
 
 
 def stat(mean, sd=None, n=5):
@@ -113,3 +114,38 @@ def test_the_threshold_table_compares_the_validation_threshold_with_the_fpr_on_v
     lines = threshold_table(THRESHOLDS).splitlines()
     assert lines[0] == "| model | threshold | FPR on validation | FPR on test |"
     assert lines[2] == "| m | 0.001235 ± 0.000400 | 0.0400 ± 0.0100 | 0.2000 ± 0.0500 |"
+
+
+def policy_cells():
+    test = {"all": {"n": 10, **metrics(recall=stat(0.9, 0.1))}, "documents": {"n": 3, **metrics(recall=stat(0.5, 0.2))}}
+    return {"threshold": stat(0.5, 0.0), "validation": metrics(fpr=stat(0.04, 0.01)), "test": test}
+
+
+def full_result():
+    policies = ("fixed_0.5", "fixed_0.7", "validation_fpr")
+    point = {"n": 10, "clusters": 4, **bootstrap(recall=interval(0.9, 0.8, 1.0))}
+    return {"chosen": {"m": 2e-5}, "grid": {"m": {1e-5: 0.9, 2e-5: 0.95}}, "final": {"m": Run("m", 2e-5, 1)},
+            "seeds": {"m": {p: policy_cells() for p in policies}},
+            "intervals": {"m": {p: {"threshold": 0.5, "slices": {"all": point, "documents": point}} for p in policies}}}
+
+
+def test_the_report_has_its_sections_in_order_and_names_the_final_runs():
+    result = full_result()
+    text = render(result)
+    headings = [line for line in text.splitlines() if line.startswith("#")]
+    assert headings[0] == "# Stage one: classifier benchmark"
+    assert [h for h in headings if h.startswith("## ")] == [
+        "## Learning rate (validation F1 of the grid run, * = chosen)",
+        "## Test results (mean ± sd over 5 seeds)",
+        "## Recall by slice",
+        "## False positive rate by slice",
+        "## Final runs with 95 % intervals",
+        "## Validation-selected thresholds"]
+    assert headings[3:6] == ["### fixed 0.5", "### fixed 0.7 (the firewall's)", "### validation-selected (target FPR 0.05)"]
+    assert "### fixed 0.7 (the firewall's): documents" in headings
+    assert "- m: learning rate 2e-05, seed 1" in text
+    assert grid_table(result) in text
+    assert main_table(result, "fixed_0.7") in text
+    assert slice_table(result, "validation_fpr", "fpr") in text
+    assert interval_table(result, "fixed_0.5", "documents") in text
+    assert threshold_table(result) in text

@@ -76,3 +76,31 @@ def threshold_table(result):
         rows.append([model, cell(cells["threshold"], digits=6), cell(cells["validation"]["fpr"]),
                      cell(cells["test"]["all"]["fpr"])])
     return _table(["model", "threshold", "FPR on validation", "FPR on test"], rows)
+
+
+POLICIES = ("fixed_0.5", "fixed_0.7", "validation_fpr")
+
+
+def render(result, target_fpr=0.05):
+    """The whole report as one Markdown text: the learning-rate grid, the main results of the three threshold
+    policies, recall and FPR on every slice, the final runs with their intervals and the thresholds."""
+    labels = {"fixed_0.5": "fixed 0.5", "fixed_0.7": "fixed 0.7 (the firewall's)",
+              "validation_fpr": f"validation-selected (target FPR {target_fpr:g})"}
+    seeds = next(iter(result["seeds"].values()))["fixed_0.5"]["test"]["all"]["recall"]["n"]
+    out = ["# Stage one: classifier benchmark", "",
+           "## Learning rate (validation F1 of the grid run, * = chosen)", "", grid_table(result), "",
+           f"## Test results (mean ± sd over {seeds} seeds)", ""]
+    for policy in POLICIES:
+        out += [f"### {labels[policy]}", "", main_table(result, policy), ""]
+    for title, metric in (("Recall by slice", "recall"), ("False positive rate by slice", "fpr")):
+        out += [f"## {title}", ""]
+        for policy in POLICIES:
+            out += [f"### {labels[policy]}", "", slice_table(result, policy, metric), ""]
+    out += ["## Final runs with 95 % intervals", ""]
+    out += [f"- {model}: learning rate {run.lr:g}, seed {run.seed}" for model, run in result["final"].items()]
+    out += [""]
+    for policy in POLICIES:
+        for name in ("all", "documents"):
+            out += [f"### {labels[policy]}: {name}", "", interval_table(result, policy, name), ""]
+    out += ["## Validation-selected thresholds", "", threshold_table(result), ""]
+    return "\n".join(out)
