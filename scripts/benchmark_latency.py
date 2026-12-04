@@ -2,6 +2,7 @@
 
 summarize and measure are the tested part; main loads each model with the same code as the benchmark runs and times
 it, so it is checked by running it (and, like the torch backend, has no unit test)."""
+import random
 import time
 
 
@@ -32,3 +33,21 @@ def measure(predict_one, texts, warmup=20, clock=time.perf_counter):
         predict_one(text)
         times.append((clock() - start) * 1000)
     return times
+
+
+def sample_prompts(rows, n, seed):
+    """n different rows chosen with a fixed seed, the same ones whatever order the rows come in (they are sorted by
+    their position in the file first), so that every model is timed on the same prompts."""
+    if n > len(rows):
+        raise ValueError(f"cannot take {n} prompts, there are only {len(rows)} prompts")
+    return random.Random(seed).sample(sorted(rows, key=lambda r: r["row"]), n)
+
+
+def run_rounds(predictors, texts, rounds=3, warmup=20, clock=time.perf_counter):
+    """{name: [times of round 1, times of round 2, ...]} in ms. In each round every model in turn is warmed up and
+    timed on the same texts, so that a busy moment of the machine falls on all the models, not on one of them."""
+    out = {name: [] for name in predictors}
+    for _ in range(rounds):
+        for name, predict_one in predictors.items():
+            out[name].append(measure(predict_one, texts, warmup, clock))
+    return out
