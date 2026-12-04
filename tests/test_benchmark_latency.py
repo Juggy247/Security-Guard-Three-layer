@@ -3,9 +3,13 @@ import pytest
 from scripts.benchmark_latency import measure, summarize
 
 
-def test_summarize_gives_median_p95_mean_and_extremes():
+def test_summarize_gives_median_p95_mean_sd_and_extremes():
     out = summarize([1, 2, 3, 4, 100])
-    assert out == {"n": 5, "median": 3, "p95": pytest.approx(80.8), "mean": 22, "min": 1, "max": 100}
+    assert out == {"n": 5, "median": 3, "p95": pytest.approx(80.8), "mean": 22, "sd": pytest.approx(43.6177), "min": 1, "max": 100}
+
+
+def test_summarize_gives_no_sd_for_a_single_measurement():
+    assert summarize([7])["sd"] is None
 
 
 def test_summarize_does_not_depend_on_the_order_and_handles_an_even_count():
