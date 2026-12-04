@@ -9,14 +9,14 @@ def _table(header, rows):
     return "\n".join(lines)
 
 
-def cell(stat):
+def cell(stat, digits=4):
     """A mean and sd over seeds, {"mean", "sd", "n"}, as '0.9877 ± 0.0123'; the mean alone when there is
     no sd (one value) and 'n/a' when there is no mean (the rate had no denominator)."""
     if stat["mean"] is None:
         return "n/a"
     if stat["sd"] is None:
-        return f"{stat['mean']:.4f}"
-    return f"{stat['mean']:.4f} ± {stat['sd']:.4f}"
+        return f"{stat['mean']:.{digits}f}"
+    return f"{stat['mean']:.{digits}f} ± {stat['sd']:.{digits}f}"
 
 
 def grid_table(result):
@@ -39,3 +39,40 @@ def main_table(result, policy, slice_name="all"):
     rows = [[model] + [cell(by_policy[policy]["test"][slice_name][key]) for key, _ in _MAIN]
             for model, by_policy in result["seeds"].items()]
     return _table(["model"] + [name for _, name in _MAIN], rows)
+
+
+def slice_table(result, policy, metric):
+    """One metric on every test slice (rows, with the slice size) for every model (columns), as mean ± sd
+    over the seeds. The slices are those of the first model; the models share them."""
+    models = list(result["seeds"])
+    slices = result["seeds"][models[0]][policy]["test"]
+    rows = [[name, str(part["n"])] + [cell(result["seeds"][m][policy]["test"][name][metric]) for m in models]
+            for name, part in slices.items()]
+    return _table(["slice", "n"] + models, rows)
+
+
+def _interval(value):
+    if value["estimate"] is None:
+        return "n/a"
+    if value["low"] is None or value["high"] is None:
+        return f"{value['estimate']:.4f}"
+    return f"{value['estimate']:.4f} [{value['low']:.4f}, {value['high']:.4f}]"
+
+
+def interval_table(result, policy, slice_name="all"):
+    """The same five metrics as main_table for each model's final run, with the 95 % bootstrap interval
+    (clusters resampled) in brackets."""
+    rows = [[model] + [_interval(by_policy[policy]["slices"][slice_name][key]) for key, _ in _MAIN]
+            for model, by_policy in result["intervals"].items()]
+    return _table(["model"] + [name for _, name in _MAIN], rows)
+
+
+def threshold_table(result):
+    """The validation-selected threshold of every model (mean ± sd over the seeds) and the FPR it gives on
+    validation and on test: how far the target FPR holds outside the data it was chosen on."""
+    rows = []
+    for model, by_policy in result["seeds"].items():
+        cells = by_policy["validation_fpr"]
+        rows.append([model, cell(cells["threshold"], digits=6), cell(cells["validation"]["fpr"]),
+                     cell(cells["test"]["all"]["fpr"])])
+    return _table(["model", "threshold", "FPR on validation", "FPR on test"], rows)

@@ -1,4 +1,4 @@
-from scripts.benchmark_tables import cell, grid_table, main_table
+from scripts.benchmark_tables import cell, grid_table, interval_table, main_table, slice_table, threshold_table
 
 
 def stat(mean, sd=None, n=5):
@@ -51,3 +51,65 @@ def test_the_main_table_has_the_five_metrics_per_model_for_one_policy_and_slice(
 def test_the_main_table_can_show_another_slice():
     result = {"seeds": {"m": {"p": {"test": {"documents": {"n": 3, **metrics(recall=stat(0.9, 0.1))}}}}}}
     assert main_table(result, "p", "documents").splitlines()[2].split("|")[3].strip() == "0.9000 ± 0.1000"
+
+
+def test_a_cell_can_show_more_decimals():
+    assert cell(stat(0.00123456, 0.0004), digits=6) == "0.001235 ± 0.000400"
+
+
+SLICES = {
+    "seeds": {
+        "m": {"p": {"test": {"all": {"n": 10, **metrics(recall=stat(0.9, 0.1))},
+                             "documents": {"n": 3, **metrics(recall=stat(0.5, 0.2))}}}},
+        "n": {"p": {"test": {"all": {"n": 10, **metrics(recall=stat(0.8, 0.0))},
+                             "documents": {"n": 3, **metrics(recall=stat(None, None, 0))}}}},
+    },
+}
+
+
+def test_the_slice_table_has_one_row_per_slice_with_its_size_and_one_column_per_model():
+    lines = slice_table(SLICES, "p", "recall").splitlines()
+    assert lines[0] == "| slice | n | m | n |"
+    assert lines[1] == "|---|---|---|---|"
+    assert lines[2] == "| all | 10 | 0.9000 ± 0.1000 | 0.8000 ± 0.0000 |"
+    assert lines[3] == "| documents | 3 | 0.5000 ± 0.2000 | n/a |"
+
+
+def interval(estimate, low, high):
+    return {"estimate": estimate, "low": low, "high": high}
+
+
+def bootstrap(**given):
+    base = {m: interval(None, None, None) for m in ("accuracy", "precision", "recall", "f1", "fpr", "fnr")}
+    base.update(given)
+    return base
+
+
+INTERVALS = {
+    "intervals": {
+        "m": {"p": {"threshold": 0.5, "slices": {"all": {"n": 10, "clusters": 4, **bootstrap(
+            precision=interval(0.95, 0.9, 1.0), recall=interval(0.5, None, None), f1=interval(0.7, 0.6, 0.8),
+            fpr=interval(0.0, 0.0, 0.1), fnr=interval(None, None, None))}}}},
+    },
+}
+
+
+def test_the_interval_table_shows_estimate_and_95_percent_interval_per_model():
+    lines = interval_table(INTERVALS, "p").splitlines()
+    assert lines[0] == "| model | precision | recall | F1 | FPR | FNR |"
+    assert lines[2] == "| m | 0.9500 [0.9000, 1.0000] | 0.5000 | 0.7000 [0.6000, 0.8000] | 0.0000 [0.0000, 0.1000] | n/a |"
+
+
+THRESHOLDS = {
+    "seeds": {
+        "m": {"validation_fpr": {"threshold": stat(0.00123456, 0.0004),
+                                 "validation": metrics(fpr=stat(0.04, 0.01)),
+                                 "test": {"all": {"n": 10, **metrics(fpr=stat(0.2, 0.05))}}}},
+    },
+}
+
+
+def test_the_threshold_table_compares_the_validation_threshold_with_the_fpr_on_validation_and_on_test():
+    lines = threshold_table(THRESHOLDS).splitlines()
+    assert lines[0] == "| model | threshold | FPR on validation | FPR on test |"
+    assert lines[2] == "| m | 0.001235 ± 0.000400 | 0.0400 ± 0.0100 | 0.2000 ± 0.0500 |"
