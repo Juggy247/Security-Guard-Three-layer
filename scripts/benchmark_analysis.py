@@ -2,9 +2,11 @@
 import json
 from pathlib import Path
 
+from scripts.benchmark_bootstrap import bootstrap_rates
 from scripts.benchmark_data import apply_visibility
-from scripts.benchmark_results import attach_probs, evaluate_run, read_predictions
-from scripts.benchmark_runs import is_finished, run_folder, run_id
+from scripts.benchmark_results import attach_probs, evaluate_run, read_predictions, summarize_runs
+from scripts.benchmark_runs import LEARNING_RATES, MODELS, SEEDS, Run, is_finished, run_folder, run_id, seed_runs
+from scripts.benchmark_stage import chosen_rates, final_runs, validation_f1
 
 
 def run_rows(folder, validation_rows, test_rows):
@@ -44,3 +46,30 @@ def evaluate_runs(root, validation_rows, test_rows, runs, target_fpr=0.05):
         validation, test = run_rows(folder, validation_rows, test_rows)
         results[run] = evaluate_run(validation, test, target_fpr)
     return results
+
+
+def collect(root, validation_rows, test_rows, models=MODELS, lrs=LEARNING_RATES, seeds=SEEDS, target_fpr=0.05,
+            n_boot=1000, seed=0):
+    """Everything the result tables need, from the finished runs under root/runs/:
+
+    chosen    {model: learning rate chosen on validation}
+    grid      {model: {learning rate: validation F1 of its seed-0 run}}
+    final     {model: the run with the best validation F1 among all of the model's runs}
+    seeds     {model: summarize_runs over the seeds at the chosen rate}: mean and sd per policy, slice and metric
+    intervals {model: {policy: {"threshold", "slices": bootstrap_rates of the model's final run}}}
+
+    Every choice here (rate, final run, threshold) is made on validation; the test rows are only scored. All the
+    runs must be finished. The seed of the bootstrap is fixed, so the same files give the same intervals."""
+    chosen = chosen_rates(root, models, lrs)
+    final = final_runs(root, models, lrs, seeds)
+    grid = {m: {lr: validation_f1(root, Run(m, lr, 0)) for lr in lrs} for m in models}
+    results = evaluate_runs(root, validation_rows, test_rows, seed_runs(chosen, seeds), target_fpr)
+    summaries = {m: summarize_runs([results[Run(m, chosen[m], s)] for s in seeds]) for m in models}
+    finals = evaluate_runs(root, validation_rows, test_rows, list(final.values()), target_fpr)
+    intervals = {}
+    for model, run in final.items():
+        _, test = run_rows(run_folder(Path(root) / "runs", *run), validation_rows, test_rows)
+        intervals[model] = {policy: {"threshold": cell["threshold"],
+                                     "slices": bootstrap_rates(test, cell["threshold"], n_boot, seed)}
+                            for policy, cell in finals[run].items()}
+    return {"chosen": chosen, "grid": grid, "final": final, "seeds": summaries, "intervals": intervals}
